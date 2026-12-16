@@ -1,0 +1,4 @@
+oracledb
+openpyxl
+keyring
+pywin32
