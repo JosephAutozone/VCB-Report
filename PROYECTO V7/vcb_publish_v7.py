@@ -41,10 +41,41 @@ def ensure_report(path):
         if not all(ws.title.startswith(prefix) for ws in wb):
             raise ValueError('Worksheet dates do not match report filename')
         v=next(ws for ws in wb if ws.title.endswith('_VCB LIST'))
-        ids=[r[0] for r in v.iter_rows(min_row=2,max_col=1,values_only=True) if r[0] is not None]
-        if not ids or any(not isinstance(i,(int,float)) or isinstance(i,bool) or int(i)!=i for i in ids):
-            raise ValueError('Invalid APV in VCB LIST')
-        if ids!=sorted(set(ids)):raise ValueError('APV values are not unique and ascending')
+        # Ignore only empty/whitespace-only trailing template rows.
+        # A blank inside the actual vendor list remains a blocking error.
+        entries = []
+        for row_number, row in enumerate(v.iter_rows(min_row=2, max_col=2, values_only=True), start=2):
+            apv_value, name_value = row
+            apv_blank = apv_value is None or (isinstance(apv_value, str) and not apv_value.strip())
+            name_blank = name_value is None or (isinstance(name_value, str) and not name_value.strip())
+            if apv_blank and name_blank:
+                entries.append((row_number, None))
+                continue
+            if isinstance(apv_value, bool):
+                raise ValueError(f'Invalid APV at A{row_number}: boolean value')
+            if isinstance(apv_value, int):
+                normalized = apv_value
+            elif isinstance(apv_value, float) and apv_value.is_integer():
+                normalized = int(apv_value)
+            elif isinstance(apv_value, str) and apv_value.strip().isascii() and apv_value.strip().isdecimal():
+                normalized = int(apv_value.strip())
+            else:
+                raise ValueError(f'Invalid APV at A{row_number}: {apv_value!r}')
+            if normalized <= 0:
+                raise ValueError(f'Invalid APV at A{row_number}: must be positive')
+            if name_blank:
+                raise ValueError(f'Missing vendor name at B{row_number}')
+            entries.append((row_number, normalized))
+        while entries and entries[-1][1] is None:
+            entries.pop()
+        if not entries:
+            raise ValueError('VCB LIST has no vendors')
+        for row_number, value in entries:
+            if value is None:
+                raise ValueError(f'Blank APV inside vendor list at A{row_number}')
+        ids = [value for _, value in entries]
+        if ids != sorted(set(ids)):
+            raise ValueError('APV values are not unique and ascending')
     finally:wb.close()
     return day,info,len(ids)
 
