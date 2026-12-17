@@ -52,8 +52,6 @@ def main():
     name=f'Freight VCB List Report {a.date:%m-%d-%Y} - P{info["fiscal_period"]} FY{fy:02d}'
     report=folder/(name+'.xlsx');audit=folder/(name+'_AUDIT.xlsx')
     if report.exists() or audit.exists():raise FileExistsError('Target already exists; no overwrite permitted')
-    seed_target=folder/template.name if seed_needed else None
-    if seed_target and seed_target.exists():raise FileExistsError('Seed target exists')
     print('MODE:', 'LOCAL APPLY' if a.apply else 'DRY RUN')
     print('SOURCE TEMPLATE:',template)
     print('FY FOLDER:',folder,'(new)' if seed_needed else '(existing)')
@@ -76,7 +74,6 @@ def main():
         check_audit(staged_report)
         if seed_needed:
             folder.mkdir(exist_ok=False)
-            copy_exclusive(template,seed_target)
         copy_exclusive(staged_report,report)
         copy_exclusive(staged_audit,audit)
     print('LOCAL TEST PASSED | APV:',count)
