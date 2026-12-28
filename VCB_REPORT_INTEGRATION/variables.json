@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "variables": [
+    {
+      "name": "report_date",
+      "description": "Report generation date",
+      "example": "12/17/2026"
+    },
+    {
+      "name": "fiscal_period",
+      "description": "AutoZone fiscal period",
+      "example": "P4"
+    },
+    {
+      "name": "fiscal_year",
+      "description": "AutoZone fiscal year",
+      "example": "FY27"
+    },
+    {
+      "name": "vendor_count",
+      "description": "Number of eligible vendors",
+      "example": "812"
+    },
+    {
+      "name": "report_filename",
+      "description": "Published report filename",
+      "example": "Freight VCB List Report 12-17-2026 - P4 FY27.xlsx"
+    }
+  ]
+}

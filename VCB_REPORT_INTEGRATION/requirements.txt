@@ -1,0 +1,2 @@
+# Stage 1: no dependency installation until exact tested versions are confirmed.
+# Add pinned openpyxl, oracledb, keyring and Email Service distribution in Stage 2.
