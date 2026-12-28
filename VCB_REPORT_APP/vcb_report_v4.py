@@ -32,8 +32,8 @@ def sheet(wb,suffix):
 
 def oracle_rows(sql_path):
     import oracledb
-    vals=[os.getenv(k) for k in ('VCB_ORACLE_USER','VCB_ORACLE_PASSWORD','VCB_ORACLE_DSN')]
-    if not all(vals):raise ValueError('Faltan variables VCB_ORACLE_USER, PASSWORD o DSN')
+    from vcb_oracle_config import credentials
+    vals=credentials()
     client=os.getenv('VCB_ORACLE_CLIENT_LIB_DIR')
     if client:oracledb.init_oracle_client(lib_dir=client)
     sql=sql_path.read_text(encoding='utf-8-sig').strip().rstrip(';')
