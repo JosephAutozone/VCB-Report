@@ -1,8 +1,9 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "mode": "local_test",
   "test_root": "VCB_ORACLE_TEST",
+  "publish_root": "VCB_PUBLISH_TEST",
   "seed_report": "VCB_ORACLE_TEST/preview_shared_v6/Freight VCB List Report 12-16-2026 - P4 FY27.xlsx",
-  "publish": false,
+  "publish": true,
   "send_email": false
 }

@@ -1,8 +1,7 @@
-"""VCB unattended LOCAL runner. No publication or email."""
+"""VCB unattended runner: local generation + guarded LOCAL V9 publication. No email."""
 import argparse
 import json
 import os
-import re
 import subprocess
 import sys
 import time
@@ -11,50 +10,81 @@ from pathlib import Path
 from fiscal_calendar import get_autozone_fiscal
 
 ROOT=Path(__file__).resolve().parent
-CONFIG=ROOT/'vcb_config.json'
-REPORT_RE=re.compile(r'^Freight VCB List Report (\d{2}-\d{2}-\d{4}) - P\d{1,2} FY\d{2}\.xlsx$',re.I)
+
+def child(script,args):
+    command=[sys.executable,str(ROOT/script),*args]
+    print('STEP:',script,flush=True)
+    result=subprocess.run(command,cwd=str(ROOT),check=False)
+    if result.returncode:
+        raise RuntimeError(f'{script} failed (exit {result.returncode}); review output before retrying')
 
 def run():
-    p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--date',type=date.fromisoformat,default=date.today(),help='Testing only: YYYY-MM-DD')
-    p.add_argument('--dry-run',action='store_true')
-    args=p.parse_args()
-    cfg=json.loads(CONFIG.read_text(encoding='utf-8'))
-    if cfg.get('schema_version')!=1 or cfg.get('mode')!='local_test' or cfg.get('publish') is not False or cfg.get('send_email') is not False:
-        raise ValueError('Only local_test with publish=false and send_email=false is supported')
-    raw=cfg.get('test_root')
-    if not isinstance(raw,str) or not raw.strip():raise ValueError('Missing test_root')
-    folder=(ROOT/raw).resolve()
-    if ROOT not in folder.parents or not folder.name.startswith('VCB_') or not folder.is_dir():
-        raise ValueError('test_root must be an existing VCB_* directory inside project')
-    seed_raw=cfg.get('seed_report','')
-    if not isinstance(seed_raw,str):raise ValueError('seed_report must be text')
-    seed=(ROOT/seed_raw).resolve() if seed_raw else None
-    if seed and (not seed.is_file() or folder not in seed.parents):raise ValueError('Seed must exist inside test_root')
-    info=get_autozone_fiscal(args.date)
-    name=f'Freight VCB List Report {args.date:%m-%d-%Y} - P{info["fiscal_period"]} FY{info["fiscal_year"]%100:02d}'
-    target=folder/f'VCB List Report FY {info["fiscal_year"]%100:02d}'
-    report=target/(name+'.xlsx');audit=target/(name+'_AUDIT.xlsx')
-    if report.exists() and audit.exists():
-        print('ALREADY_PROCESSED_LOCAL: report and audit exist; no action taken')
-        return 0
-    if report.exists() or audit.exists():
-        raise RuntimeError('INCOMPLETE_LOCAL_OUTPUT: only one destination exists; manual review required')
-    lock=folder/'.vcb_runner.lock'
-    fd=None; owned=False
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--date',type=date.fromisoformat,default=date.today())
+    parser.add_argument('--dry-run',action='store_true')
+    args=parser.parse_args()
+    cfg=json.loads((ROOT/'vcb_config.json').read_text(encoding='utf-8'))
+    if cfg.get('schema_version')!=2 or cfg.get('mode')!='local_test' or cfg.get('send_email') is not False or cfg.get('publish') is not True:
+        raise ValueError('Requires local_test schema 2, publish=true, send_email=false')
+    def local_dir(key):
+        value=cfg.get(key)
+        if not isinstance(value,str) or not value.strip():raise ValueError(f'Missing {key}')
+        path=(ROOT/value).resolve()
+        if ROOT not in path.parents or not path.name.startswith('VCB_') or not path.is_dir():
+            raise ValueError(f'{key} must be an existing VCB_* folder inside VCB_REPORT_APP')
+        return path
+    source=local_dir('test_root');destination=local_dir('publish_root')
+    if source==destination or source in destination.parents or destination in source.parents:
+        raise ValueError('Source and destination must be separate directories')
+    seed_value=cfg.get('seed_report','')
+    if not isinstance(seed_value,str):raise ValueError('seed_report must be text')
+    seed=(ROOT/seed_value).resolve() if seed_value else None
+    if seed and (not seed.is_file() or source not in seed.parents):raise ValueError('Seed must exist inside test_root')
+    fiscal=get_autozone_fiscal(args.date)
+    fy=fiscal['fiscal_year']%100
+    stem=f'Freight VCB List Report {args.date:%m-%d-%Y} - P{fiscal["fiscal_period"]} FY{fy:02d}'
+    local_folder=source/f'VCB List Report FY {fy:02d}'
+    published_folder=destination/f'VCB List Report FY {fy:02d}'
+    report=local_folder/(stem+'.xlsx');audit=local_folder/(stem+'_AUDIT.xlsx')
+    pub_report=published_folder/report.name;pub_audit=published_folder/audit.name
+    lock=source/'.vcb_runner.lock';owned=False;fd=None
     try:
-        try:fd=os.open(str(lock),os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
-        except FileExistsError:raise RuntimeError('RUN_IN_PROGRESS: lock exists; inspect before removing')
-        owned=True;os.write(fd,f'pid={os.getpid()} time={time.time()}\n'.encode());os.close(fd);fd=None
-        cmd=[sys.executable,str(ROOT/'vcb_local_v8.py'),'--test-root',str(folder),'--date',args.date.isoformat(),'--source','oracle']
-        if seed:cmd+=['--seed-report',str(seed)]
-        if not args.dry_run:cmd.append('--apply')
-        print('MODE:', 'DRY RUN' if args.dry_run else 'LOCAL APPLY',flush=True)
-        proc=subprocess.run(cmd,cwd=str(ROOT),check=False)
-        if proc.returncode:raise RuntimeError(f'VCB core exited with code {proc.returncode}')
-        if not args.dry_run and (not report.is_file() or not audit.is_file()):
-            raise RuntimeError('Expected report/audit not found after successful core exit')
-        print('RUNNER PASSED: local only; no network publication; no email')
+        try:fd=os.open(str(lock),os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600);owned=True
+        except FileExistsError:raise RuntimeError('RUN_IN_PROGRESS or stale lock; investigate before removing')
+        os.write(fd,f'pid={os.getpid()} time={time.time()}\n'.encode());os.close(fd);fd=None
+        if pub_report.exists() and pub_audit.exists():
+            # Presence alone is not proof of integrity; compare against locally validated sources.
+            if not report.is_file() or not audit.is_file():raise RuntimeError('Published pair exists but local sources missing; review manually')
+            from vcb_publish_v9 import sha
+            from vcb_publish_v7 import ensure_report,check_audit
+            ensure_report(report);check_audit(report)
+            if sha(report)!=sha(pub_report) or sha(audit)!=sha(pub_audit):
+                raise RuntimeError('Published files differ from local sources; review manually')
+            print('ALREADY_PUBLISHED_VERIFIED: matching report and audit; no action taken')
+            return 0
+        if pub_report.exists() or pub_audit.exists():
+            raise RuntimeError('PARTIAL_PUBLICATION: only one destination exists; no automatic repair')
+        if report.exists()!=audit.exists():
+            raise RuntimeError('PARTIAL_LOCAL_OUTPUT: only one local file exists; manual review')
+        if not report.exists():
+            cmd=['--test-root',str(source),'--date',args.date.isoformat(),'--source','oracle']
+            if seed:cmd+=['--seed-report',str(seed)]
+            if not args.dry_run:cmd.append('--apply')
+            child('vcb_local_v8.py',cmd)
+        else:
+            print('LOCAL_PAIR_EXISTS: reusing previously generated report and audit')
+        if args.dry_run and not report.exists():
+            print('DRY RUN: publication cannot validate a report that has not been generated yet')
+            return 0
+        cmd=['--report',str(report),'--reports-root',str(destination),'--allow-create-fy']
+        if not args.dry_run:cmd+=['--publish','--approval','PUBLISH']
+        child('vcb_publish_v9.py',cmd)
+        if not args.dry_run:
+            from vcb_publish_v9 import sha
+            if not pub_report.is_file() or not pub_audit.is_file() or sha(report)!=sha(pub_report) or sha(audit)!=sha(pub_audit):
+                raise RuntimeError('Publication not complete or hash mismatch; no email')
+            print('RUNNER SUCCESS: local report and audit published, hashes verified. No email sent.')
+        else:print('RUNNER DRY RUN PASSED: no publication or email')
         return 0
     finally:
         if fd is not None:os.close(fd)
