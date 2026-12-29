@@ -26,6 +26,8 @@ def run():
     cfg=json.loads((ROOT/'vcb_config.json').read_text(encoding='utf-8'))
     if cfg.get('schema_version')!=2 or cfg.get('mode')!='local_test' or cfg.get('send_email') is not False or cfg.get('publish') is not True:
         raise ValueError('Requires local_test schema 2, publish=true, send_email=false')
+    if cfg.get('email_mode')!='dry_run':
+        raise ValueError('Only email_mode=dry_run is permitted')
     def local_dir(key):
         value=cfg.get(key)
         if not isinstance(value,str) or not value.strip():raise ValueError(f'Missing {key}')
@@ -60,7 +62,9 @@ def run():
             ensure_report(report);check_audit(report)
             if sha(report)!=sha(pub_report) or sha(audit)!=sha(pub_audit):
                 raise RuntimeError('Published files differ from local sources; review manually')
-            print('ALREADY_PUBLISHED_VERIFIED: matching report and audit; no action taken')
+            print('ALREADY_PUBLISHED_VERIFIED: matching report and audit; no publication needed')
+            child('vcb_email_adapter.py',['--report',str(pub_report),'--source',str(report)])
+            print('RUNNER SUCCESS: publication already verified; email DRY RUN completed. No email sent.')
             return 0
         if pub_report.exists() or pub_audit.exists():
             raise RuntimeError('PARTIAL_PUBLICATION: only one destination exists; no automatic repair')
@@ -83,7 +87,8 @@ def run():
             from vcb_publish_v9 import sha
             if not pub_report.is_file() or not pub_audit.is_file() or sha(report)!=sha(pub_report) or sha(audit)!=sha(pub_audit):
                 raise RuntimeError('Publication not complete or hash mismatch; no email')
-            print('RUNNER SUCCESS: local report and audit published, hashes verified. No email sent.')
+            child('vcb_email_adapter.py',['--report',str(pub_report),'--source',str(report)])
+            print('RUNNER SUCCESS: local publication verified; email DRY RUN completed. No email sent.')
         else:print('RUNNER DRY RUN PASSED: no publication or email')
         return 0
     finally:
