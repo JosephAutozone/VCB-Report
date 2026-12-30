@@ -1,5 +1,6 @@
 """VCB unattended runner: local generation + guarded LOCAL V9 publication. No email."""
 import argparse
+from html import parser
 import json
 import os
 import subprocess
@@ -22,7 +23,15 @@ def run():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--date',type=date.fromisoformat,default=date.today())
     parser.add_argument('--dry-run',action='store_true')
+    parser.add_argument('--send-test',action='store_true')
+    parser.add_argument('--approval',default='')
     args=parser.parse_args()
+
+    if args.send_test and (args.dry_run or args.approval != 'SEND_TEST'):
+        raise ValueError('--send-test requires --approval SEND_TEST and cannot use --dry-run')
+    if args.approval and not args.send_test:
+        raise ValueError('--approval requires --send-test')
+    
     cfg=json.loads((ROOT/'vcb_config.json').read_text(encoding='utf-8'))
     if cfg.get('schema_version')!=2 or cfg.get('mode')!='local_test' or cfg.get('send_email') is not False or cfg.get('publish') is not True:
         raise ValueError('Requires local_test schema 2, publish=true, send_email=false')
@@ -64,7 +73,16 @@ def run():
                 raise RuntimeError('Published files differ from local sources; review manually')
             print('ALREADY_PUBLISHED_VERIFIED: matching report and audit; no publication needed')
             child('vcb_email_adapter.py',['--report',str(pub_report),'--source',str(report)])
-            print('RUNNER SUCCESS: publication already verified; email DRY RUN completed. No email sent.')
+            if args.send_test:
+                        child(
+                            'vcb_email_test_send.py',
+                            ['--date', args.date.isoformat(), '--approval', args.approval]
+                        )
+            #print('RUNNER SUCCESS: publication already verified; email DRY RUN completed. No email sent.')
+            if args.send_test:
+                print('RUNNER SUCCESS: publication verified; controlled test email processed.')
+            else:
+                print('RUNNER SUCCESS: publication verified; email DRY RUN completed. No email sent.')
             return 0
         if pub_report.exists() or pub_audit.exists():
             raise RuntimeError('PARTIAL_PUBLICATION: only one destination exists; no automatic repair')
@@ -88,7 +106,16 @@ def run():
             if not pub_report.is_file() or not pub_audit.is_file() or sha(report)!=sha(pub_report) or sha(audit)!=sha(pub_audit):
                 raise RuntimeError('Publication not complete or hash mismatch; no email')
             child('vcb_email_adapter.py',['--report',str(pub_report),'--source',str(report)])
-            print('RUNNER SUCCESS: local publication verified; email DRY RUN completed. No email sent.')
+            if args.send_test:
+                child(
+                    'vcb_email_test_send.py',
+                    ['--date', args.date.isoformat(), '--approval', args.approval]
+                )
+            #print('RUNNER SUCCESS: local publication verified; email DRY RUN completed. No email sent.')
+            if args.send_test:
+                print('RUNNER SUCCESS: local publication verified; controlled test email processed.')
+            else:
+                print('RUNNER SUCCESS: local publication verified; email DRY RUN completed. No email sent.')
         else:print('RUNNER DRY RUN PASSED: no publication or email')
         return 0
     finally:

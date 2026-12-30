@@ -1,0 +1,24 @@
+STAGE 5.5 - MINIMAL PATCH (do not replace your working runner)
+
+1. Copy vcb_email_test_send.py into VCB_REPORT_APP.
+2. Keep VCB_EMAIL_TEST/VCB_EMAIL_TEST_SYNTHETIC.xlsx alongside VCB_REPORT_APP.
+3. In vcb_runner.py add after the existing --dry-run parser argument:
+   parser.add_argument('--send-test', action='store_true')
+   parser.add_argument('--approval', default='')
+4. Immediately after args=parser.parse_args() add:
+   if args.send_test and (args.dry_run or args.approval != 'SEND_TEST'):
+       raise ValueError('--send-test requires --approval SEND_TEST and cannot use --dry-run')
+   if args.approval and not args.send_test:
+       raise ValueError('--approval requires --send-test')
+5. In BOTH places immediately after:
+   child('vcb_email_adapter.py',['--report',str(pub_report),'--source',str(report)])
+   add:
+   if args.send_test:
+       child('vcb_email_test_send.py',['--date',args.date.isoformat(),'--approval',args.approval])
+6. Do NOT change vcb_config.json, V8, V9 or the email adapter.
+7. Check vcb_report_test recipients: only your authorized test mailbox, CC/BCC empty.
+8. First test default: .\VCB.bat --date 2026-12-20
+9. Real controlled send: .\VCB.bat --date 2026-12-20 --send-test --approval SEND_TEST
+10. Repeat step 9 to test DUPLICATE_BLOCKED.
+
+Note: Real test send attaches ONLY the synthetic workbook, not the verified VCB report.
