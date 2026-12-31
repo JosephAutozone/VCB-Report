@@ -51,6 +51,15 @@ def run():
     if not isinstance(seed_value,str):raise ValueError('seed_report must be text')
     seed=(ROOT/seed_value).resolve() if seed_value else None
     if seed and (not seed.is_file() or source not in seed.parents):raise ValueError('Seed must exist inside test_root')
+    # Stage 6.5: corporate template discovery only. No change to V8 arguments.
+    from vcb_shared_v6 import find_reports, inspect_template
+    corporate_root = Path(r'\\AZ\ssc\Finance\Common\Vendor Relations\VCB List Report')
+    corporate_candidates = [(stamp, path) for stamp, path in find_reports(corporate_root, args.date) if stamp < args.date]
+    if not corporate_candidates:
+        raise RuntimeError('NO_CORPORATE_TEMPLATE: no prior corporate report found')
+    corporate_template = corporate_candidates[0][1]
+    inspect_template(corporate_template)
+    print('CORPORATE TEMPLATE SELECTED:', corporate_template, flush=True)
     fiscal=get_autozone_fiscal(args.date)
     fy=fiscal['fiscal_year']%100
     stem=f'Freight VCB List Report {args.date:%m-%d-%Y} - P{fiscal["fiscal_period"]} FY{fy:02d}'
@@ -90,6 +99,7 @@ def run():
             raise RuntimeError('PARTIAL_LOCAL_OUTPUT: only one local file exists; manual review')
         if not report.exists():
             cmd=['--test-root',str(source),'--date',args.date.isoformat(),'--source','oracle']
+            cmd+=['--template-report',str(corporate_template)]
             if seed:cmd+=['--seed-report',str(seed)]
             if not args.dry_run:cmd.append('--apply')
             child('vcb_local_v8.py',cmd)

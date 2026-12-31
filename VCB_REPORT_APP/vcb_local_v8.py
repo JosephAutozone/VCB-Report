@@ -22,6 +22,7 @@ def main():
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--test-root',required=True,type=Path)
     ap.add_argument('--seed-report',type=Path,help='Existing report to seed an empty test root')
+    ap.add_argument('--template-report',type=Path,help='Explicit read-only template with priority over local reports')
     ap.add_argument('--date',type=date.fromisoformat,default=date.today())
     ap.add_argument('--source',choices=['oracle','workbook'],default='oracle')
     ap.add_argument('--sql',type=Path,default=Path(__file__).with_name('VCBList.sql'))
@@ -36,13 +37,22 @@ def main():
     if not root.is_dir():raise ValueError('Create an empty local test-root directory first: '+str(root))
     info=get_autozone_fiscal(a.date); fy=info['fiscal_year']%100
     folder=root/f'VCB List Report FY {fy:02d}'
+
     matches=find_reports(root,a.date)
     prior=[(d,p) for d,p in matches if d<a.date]
-    if prior:
-        template=prior[0][1];seed_needed=not folder.exists()
+
+    if a.template_report:
+        template=a.template_report.resolve(strict=True)
+        seed_needed=not folder.exists()
+    elif prior:
+        template=prior[0][1]
+        seed_needed=not folder.exists()
     elif a.seed_report:
-        template=a.seed_report.resolve();seed_needed=not folder.exists()
-    else:raise ValueError('No earlier report found; provide --seed-report')
+        template=a.seed_report.resolve(strict=True)
+        seed_needed=not folder.exists()
+    else:
+        raise ValueError('No earlier report found; provide --seed-report')
+
     m=NAME_RE.fullmatch(template.name)
     if not m:raise ValueError('Seed must be a correctly named VCB report')
     template_date=datetime.strptime(m.group(1),'%m-%d-%Y').date()
